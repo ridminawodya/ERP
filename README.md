@@ -14,3 +14,8 @@ Work in progress. Currently: database schema.
 
 ## Database
 Run `db/schema.sql` on PostgreSQL 15+ to create the schema.
+
+## Quick start
+    copy .env.example .env
+    docker compose up -d
+The database is available on `localhost:5433` with the schema pre-loaded.
