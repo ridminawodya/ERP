@@ -3,8 +3,11 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.db import get_db
+from app.deps import CurrentUser, require_permission
+from app.routers import auth
 
-app = FastAPI(title="Mini ERP API", version="0.1.0")
+app = FastAPI(title="Mini ERP API", version="0.2.0")
+app.include_router(auth.router)
 
 
 @app.get("/health")
@@ -14,8 +17,19 @@ def health(db: Session = Depends(get_db)):
 
 
 @app.get("/accounts")
-def list_accounts(db: Session = Depends(get_db)):
-    rows = db.execute(
-        text("SELECT code, name, type FROM accounts ORDER BY code")
-    ).mappings().all()
+def list_accounts(
+    user: CurrentUser = Depends(require_permission("finance.account.read")),
+    db: Session = Depends(get_db),
+):
+    rows = (
+        db.execute(
+            text(
+                "SELECT code, name, type FROM accounts "
+                "WHERE tenant_id = :tid ORDER BY code"
+            ),
+            {"tid": user.tenant_id},
+        )
+        .mappings()
+        .all()
+    )
     return [dict(r) for r in rows]
