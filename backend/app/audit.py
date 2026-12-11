@@ -6,6 +6,11 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 
+def _dump(value: dict | None) -> str | None:
+    # default=str makes Decimal, UUID and datetime values JSON-safe
+    return json.dumps(value, default=str) if value is not None else None
+
+
 def write_audit(
     db: Session,
     *,
@@ -14,6 +19,7 @@ def write_audit(
     action: str,
     entity_type: str,
     entity_id: uuid.UUID | None = None,
+    before: dict | None = None,
     after: dict | None = None,
     ip: str | None = None,
 ) -> None:
@@ -21,10 +27,11 @@ def write_audit(
         text(
             """
             INSERT INTO audit_log
-                (tenant_id, user_id, action, entity_type, entity_id, after_data, ip_address)
+                (tenant_id, user_id, action, entity_type, entity_id,
+                 before_data, after_data, ip_address)
             VALUES
                 (:tenant_id, :user_id, :action, :entity_type, :entity_id,
-                 CAST(:after AS jsonb), CAST(:ip AS inet))
+                 CAST(:before AS jsonb), CAST(:after AS jsonb), CAST(:ip AS inet))
             """
         ),
         {
@@ -33,7 +40,8 @@ def write_audit(
             "action": action,
             "entity_type": entity_type,
             "entity_id": entity_id,
-            "after": json.dumps(after) if after is not None else None,
+            "before": _dump(before),
+            "after": _dump(after),
             "ip": ip,
         },
     )
