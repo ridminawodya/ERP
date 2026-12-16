@@ -20,6 +20,7 @@ from app.audit import write_audit
 from app.db import get_db
 from app.deps import CurrentUser, require_permission
 from app.outbox import emit_event
+from app.stock_service import InsufficientStock, move_stock, stock_snapshot
 
 router = APIRouter(tags=["inventory"])
 
@@ -242,43 +243,6 @@ class AdjustIn(BaseModel):
         return v
 
 
-UPSERT_LEVEL_IN = """
-    INSERT INTO stock_levels (tenant_id, product_id, warehouse_id, on_hand, avg_cost)
-    VALUES (:t, :p, :w, :qty, :cost)
-    ON CONFLICT (tenant_id, product_id, warehouse_id) DO UPDATE SET
-        avg_cost = CASE
-            WHEN stock_levels.on_hand + EXCLUDED.on_hand > 0 THEN
-                (stock_levels.on_hand * stock_levels.avg_cost
-                 + EXCLUDED.on_hand * EXCLUDED.avg_cost)
-                / (stock_levels.on_hand + EXCLUDED.on_hand)
-            ELSE stock_levels.avg_cost END,
-        on_hand = stock_levels.on_hand + EXCLUDED.on_hand,
-        version = stock_levels.version + 1
-    RETURNING on_hand, avg_cost
-"""
-
-# The WHERE clause is the oversell guard: it is re-checked after the row lock is
-# acquired, so two concurrent withdrawals can never both succeed on the last unit.
-UPDATE_LEVEL_OUT = """
-    UPDATE stock_levels
-    SET on_hand = on_hand + :delta, version = version + 1
-    WHERE tenant_id = :t AND product_id = :p AND warehouse_id = :w
-      AND on_hand + :delta >= 0
-    RETURNING on_hand, avg_cost
-"""
-
-
-def _snapshot(db: Session, tenant_id, product_id, warehouse_id) -> dict:
-    row = db.execute(
-        text(
-            "SELECT on_hand, avg_cost FROM stock_levels "
-            "WHERE tenant_id = :t AND product_id = :p AND warehouse_id = :w"
-        ),
-        {"t": tenant_id, "p": product_id, "w": warehouse_id},
-    ).mappings().first()
-    return _plain(row) if row else {"on_hand": "0.0000", "avg_cost": "0.0000"}
-
-
 def _find_movement(db: Session, tenant_id, source_type, key, movement_type):
     return db.execute(
         text(
@@ -297,7 +261,7 @@ def _replay(db, user, existing) -> dict:
     return {
         "duplicate": True,
         "movement": _plain(existing),
-        "stock": _snapshot(db, user.tenant_id, existing["product_id"], existing["warehouse_id"]),
+        "stock": _plain(stock_snapshot(db, user.tenant_id, existing["product_id"], existing["warehouse_id"])),
     }
 
 
@@ -337,43 +301,16 @@ def _record_movement(
     if existing:
         return _replay(db, user, existing)
 
-    # 3. Update the balance first (this takes the row lock).
-    ids = {"t": user.tenant_id, "p": product_id, "w": warehouse_id}
-    if quantity > 0:
-        cost = unit_cost
-        if cost is None:
-            current = db.execute(
-                text("SELECT avg_cost FROM stock_levels WHERE tenant_id = :t AND product_id = :p AND warehouse_id = :w"),
-                ids,
-            ).scalar()
-            cost = current if current is not None else product["standard_cost"]
-        level = db.execute(text(UPSERT_LEVEL_IN), {**ids, "qty": quantity, "cost": cost}).mappings().one()
-    else:
-        level = db.execute(text(UPDATE_LEVEL_OUT), {**ids, "delta": quantity}).mappings().first()
-        if level is None:
-            have = _snapshot(db, user.tenant_id, product_id, warehouse_id)["on_hand"]
-            raise HTTPException(
-                status_code=409,
-                detail=f"Insufficient stock: {have} on hand, {abs(quantity)} requested",
-            )
-        cost = level["avg_cost"]  # stock leaves at the current average cost
-
-    # 4. Append to the movement ledger.
+    # 3. Balance + ledger movement (shared, guarded logic).
     try:
-        movement = db.execute(
-            text(
-                """
-                INSERT INTO stock_movements
-                    (tenant_id, product_id, warehouse_id, movement_type, quantity, unit_cost,
-                     source_type, source_id, source_line_id, created_by)
-                VALUES
-                    (:t, :p, :w, CAST(:mt AS movement_type), :q, :c, :st, :k, :k, :u)
-                RETURNING id, occurred_at
-                """
-            ),
-            {**ids, "mt": movement_type, "q": quantity, "c": cost,
-             "st": source_type, "k": key, "u": user.id},
-        ).mappings().one()
+        moved = move_stock(
+            db, tenant_id=user.tenant_id, user_id=user.id, product_id=product_id,
+            warehouse_id=warehouse_id, movement_type=movement_type, quantity=quantity,
+            unit_cost=unit_cost, standard_cost=product["standard_cost"],
+            source_type=source_type, source_id=key, source_line_id=key,
+        )
+    except InsufficientStock as e:
+        raise HTTPException(status_code=409, detail=str(e))
     except IntegrityError:
         # Two identical requests raced; the other one won. Undo ours and replay theirs.
         db.rollback()
@@ -382,21 +319,23 @@ def _record_movement(
             return _replay(db, user, existing)
         raise HTTPException(status_code=409, detail="Could not record stock movement")
 
-    # 5. Event + audit, all in the same transaction.
-    payload = {"product_id": product_id, "warehouse_id": warehouse_id, "movement_id": movement["id"],
-               "quantity": quantity, "unit_cost": cost, "on_hand_after": level["on_hand"], **detail}
+    # 4. Event + audit, all in the same transaction.
+    payload = {"product_id": product_id, "warehouse_id": warehouse_id,
+               "movement_id": moved["movement_id"], "quantity": quantity,
+               "unit_cost": moved["unit_cost"], "on_hand_after": moved["on_hand"], **detail}
     emit_event(db, tenant_id=user.tenant_id, aggregate_type="Product", aggregate_id=product_id,
                event_type=event_type, payload=payload)
     write_audit(db, tenant_id=user.tenant_id, user_id=user.id, action=audit_action,
-                entity_type="StockMovement", entity_id=movement["id"], after=payload)
+                entity_type="StockMovement", entity_id=moved["movement_id"], after=payload)
     db.commit()
 
     return {
         "duplicate": False,
-        "movement": {"id": movement["id"], "product_id": product_id, "warehouse_id": warehouse_id,
-                     "movement_type": movement_type, "quantity": str(quantity),
-                     "unit_cost": str(cost), "occurred_at": movement["occurred_at"]},
-        "stock": _plain(level),
+        "movement": {"id": moved["movement_id"], "product_id": product_id,
+                     "warehouse_id": warehouse_id, "movement_type": movement_type,
+                     "quantity": str(quantity), "unit_cost": str(moved["unit_cost"]),
+                     "occurred_at": moved["occurred_at"]},
+        "stock": {"on_hand": str(moved["on_hand"]), "avg_cost": str(moved["avg_cost"])},
     }
 
 

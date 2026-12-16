@@ -4,11 +4,13 @@ from sqlalchemy.orm import Session
 
 from app.db import get_db
 from app.deps import CurrentUser, require_permission
-from app.routers import auth, inventory
+from app.routers import auth, finance, inventory, purchasing
 
-app = FastAPI(title="Mini ERP API", version="0.3.0")
+app = FastAPI(title="Mini ERP API", version="0.4.0")
 app.include_router(auth.router)
 app.include_router(inventory.router)
+app.include_router(purchasing.router)
+app.include_router(finance.router)
 
 
 @app.get("/health")
