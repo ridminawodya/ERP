@@ -16,7 +16,7 @@ Python · FastAPI · PostgreSQL · Alembic · Docker · GitHub Actions
 | Guarantee | How it is enforced | Proven by |
 |---|---|---|
 | Every journal entry balances | Python check **and** a deferred PostgreSQL trigger at `COMMIT` | `test_database_rules`, `assert_books_consistent` |
-| Posted ledger entries are immutable | Database trigger; corrections are reversals | `test_database_rules` |
+| Posted ledger entries can't be deleted or have their lines changed | Database triggers; corrections are reversals | `test_database_rules` | 
 | Stock can't be oversold, even under concurrency | One guarded `UPDATE ... WHERE on_hand + delta >= reserved`, re-checked after the row lock | 25 simultaneous withdrawals of 10 units: exactly 10 succeed |
 | Customers are never promised stock you don't have | Reservations are all-or-nothing per order; `CHECK (reserved <= on_hand)` | 6 orders racing for 10 units: exactly 3 confirmed |
 | A retried request never double-counts | `Idempotency-Key` header + unique constraints on source documents | replay tests for receipts, shipments, payments |
