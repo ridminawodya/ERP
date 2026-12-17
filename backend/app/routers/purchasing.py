@@ -425,7 +425,8 @@ def _do_receive(db: Session, user: CurrentUser, po_id, receipt_id, body: Receive
 
     total_value = ZERO
     event_lines = []
-    for line in body.lines:
+    # Touch stock rows in a fixed order so two receipts can never deadlock each other.
+    for line in sorted(body.lines, key=lambda l: str(po_lines[l.po_line_id]["product_id"])):
         pl = po_lines[line.po_line_id]
         line_id = uuid.uuid4()
         db.execute(

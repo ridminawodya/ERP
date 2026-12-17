@@ -1,11 +1,15 @@
 """The one place that changes stock balances.
 
-Used by the inventory endpoints (manual receipts/adjustments) and by goods
-receipts. It never commits: the caller owns the transaction, so a stock change,
+Used by inventory endpoints (manual receipts/adjustments), goods receipts and
+shipments. It never commits: the caller owns the transaction, so a stock change,
 its ledger posting and its events all succeed or fail together.
 
 The caller must already have verified that the product and warehouse belong to
 the tenant (the database foreign keys do not check that).
+
+Stock model:  on_hand = physically in the warehouse
+              reserved = promised to confirmed sales orders
+              available = on_hand - reserved
 """
 import uuid
 from decimal import Decimal
@@ -15,10 +19,12 @@ from sqlalchemy.orm import Session
 
 
 class InsufficientStock(Exception):
-    def __init__(self, on_hand: Decimal, requested: Decimal):
-        self.on_hand = on_hand
-        self.requested = requested
-        super().__init__(f"Insufficient stock: {on_hand} on hand, {requested} requested")
+    def __init__(self, on_hand: Decimal, reserved: Decimal, requested: Decimal):
+        self.on_hand, self.reserved, self.requested = on_hand, reserved, requested
+        super().__init__(
+            f"Insufficient stock: {on_hand - reserved} available "
+            f"({on_hand} on hand, {reserved} reserved), {requested} requested"
+        )
 
 
 UPSERT_LEVEL_IN = """
@@ -36,13 +42,23 @@ UPSERT_LEVEL_IN = """
     RETURNING on_hand, avg_cost
 """
 
-# The WHERE clause is the oversell guard: it is re-checked after the row lock is
-# acquired, so two concurrent withdrawals can never both succeed on the last unit.
+# Manual removal may only take AVAILABLE stock, never stock promised to customers.
+# The WHERE clause is re-checked after the row lock is acquired, so concurrent
+# withdrawals can never both succeed on the last unit.
 UPDATE_LEVEL_OUT = """
     UPDATE stock_levels
     SET on_hand = on_hand + :delta, version = version + 1
     WHERE tenant_id = :t AND product_id = :p AND warehouse_id = :w
-      AND on_hand + :delta >= 0
+      AND on_hand + :delta >= reserved
+    RETURNING on_hand, avg_cost
+"""
+
+# Shipping consumes the reservation and the physical stock together.
+UPDATE_LEVEL_OUT_RESERVED = """
+    UPDATE stock_levels
+    SET on_hand = on_hand + :delta, reserved = reserved + :delta, version = version + 1
+    WHERE tenant_id = :t AND product_id = :p AND warehouse_id = :w
+      AND reserved + :delta >= 0 AND on_hand + :delta >= 0
     RETURNING on_hand, avg_cost
 """
 
@@ -50,12 +66,42 @@ UPDATE_LEVEL_OUT = """
 def stock_snapshot(db: Session, tenant_id, product_id, warehouse_id) -> dict:
     row = db.execute(
         text(
-            "SELECT on_hand, avg_cost FROM stock_levels "
+            "SELECT on_hand, reserved, avg_cost FROM stock_levels "
             "WHERE tenant_id = :t AND product_id = :p AND warehouse_id = :w"
         ),
         {"t": tenant_id, "p": product_id, "w": warehouse_id},
     ).mappings().first()
-    return dict(row) if row else {"on_hand": Decimal("0"), "avg_cost": Decimal("0")}
+    return dict(row) if row else {"on_hand": Decimal("0"), "reserved": Decimal("0"), "avg_cost": Decimal("0")}
+
+
+def reserve_stock(db: Session, *, tenant_id, product_id, warehouse_id, quantity: Decimal) -> bool:
+    """Promise stock to a sales order. False if not enough is AVAILABLE."""
+    row = db.execute(
+        text(
+            """
+            UPDATE stock_levels SET reserved = reserved + :q, version = version + 1
+            WHERE tenant_id = :t AND product_id = :p AND warehouse_id = :w
+              AND on_hand - reserved >= :q
+            RETURNING 1
+            """
+        ),
+        {"t": tenant_id, "p": product_id, "w": warehouse_id, "q": quantity},
+    ).first()
+    return row is not None
+
+
+def release_reservation(db: Session, *, tenant_id, product_id, warehouse_id, quantity: Decimal) -> bool:
+    row = db.execute(
+        text(
+            """
+            UPDATE stock_levels SET reserved = reserved - :q, version = version + 1
+            WHERE tenant_id = :t AND product_id = :p AND warehouse_id = :w AND reserved >= :q
+            RETURNING 1
+            """
+        ),
+        {"t": tenant_id, "p": product_id, "w": warehouse_id, "q": quantity},
+    ).first()
+    return row is not None
 
 
 def move_stock(
@@ -65,13 +111,14 @@ def move_stock(
     user_id: uuid.UUID | None,
     product_id: uuid.UUID,
     warehouse_id: uuid.UUID,
-    movement_type: str,          # 'RECEIPT' | 'ADJUSTMENT' | ...
+    movement_type: str,          # 'RECEIPT' | 'ADJUSTMENT' | 'ISSUE' | ...
     quantity: Decimal,           # signed: + adds stock, - removes it
     unit_cost: Decimal | None,   # used when adding; None = current average cost
     standard_cost: Decimal,      # fallback when there is no stock and no cost given
     source_type: str,
     source_id: uuid.UUID,
     source_line_id: uuid.UUID,
+    consume_reservation: bool = False,   # True when shipping reserved stock
 ) -> dict:
     """Update the balance, then append the movement. Raises InsufficientStock, or
     sqlalchemy IntegrityError if (source_type, source_line_id, movement_type)
@@ -85,9 +132,11 @@ def move_stock(
             cost = current["avg_cost"] if current["on_hand"] > 0 else standard_cost
         level = db.execute(text(UPSERT_LEVEL_IN), {**ids, "qty": quantity, "cost": cost}).mappings().one()
     else:
-        level = db.execute(text(UPDATE_LEVEL_OUT), {**ids, "delta": quantity}).mappings().first()
+        sql = UPDATE_LEVEL_OUT_RESERVED if consume_reservation else UPDATE_LEVEL_OUT
+        level = db.execute(text(sql), {**ids, "delta": quantity}).mappings().first()
         if level is None:
-            raise InsufficientStock(stock_snapshot(db, tenant_id, product_id, warehouse_id)["on_hand"], abs(quantity))
+            snap = stock_snapshot(db, tenant_id, product_id, warehouse_id)
+            raise InsufficientStock(snap["on_hand"], snap["reserved"], abs(quantity))
         cost = level["avg_cost"]  # stock leaves at the current average cost
 
     movement = db.execute(

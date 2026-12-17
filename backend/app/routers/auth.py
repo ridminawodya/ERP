@@ -28,7 +28,7 @@ LOCK_MINUTES = 15
 ROLE_TEMPLATES: dict[str, list[str]] = {
     "Admin": ["*"],
     "Sales": ["sales.", "inventory.product.read"],
-    "Warehouse": ["inventory.", "purchasing."],
+    "Warehouse": ["inventory.", "purchasing.", "sales.shipment."],
     "Accountant": ["finance.", "sales.invoice.", "sales.payment.", "audit.log.read"],
 }
 

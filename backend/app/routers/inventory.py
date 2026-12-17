@@ -261,7 +261,9 @@ def _replay(db, user, existing) -> dict:
     return {
         "duplicate": True,
         "movement": _plain(existing),
-        "stock": _plain(stock_snapshot(db, user.tenant_id, existing["product_id"], existing["warehouse_id"])),
+        "stock": {k: str(v) for k, v in stock_snapshot(
+            db, user.tenant_id, existing["product_id"], existing["warehouse_id"]).items()
+            if k in ("on_hand", "avg_cost")},
     }
 
 
