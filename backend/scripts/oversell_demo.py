@@ -8,7 +8,6 @@ Exactly 10 must succeed, 15 must be rejected, and stock must end at exactly 0.
 """
 import argparse
 import time
-import uuid
 from concurrent.futures import ThreadPoolExecutor
 
 import httpx

@@ -1,0 +1,56 @@
+name: Docker end-to-end
+
+# Proves that a fresh clone starts with one command and the whole business cycle works.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  compose:
+    name: docker compose up, then run the demos
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Create .env
+        run: |
+          cat > .env <<EOF
+          POSTGRES_DB=erp
+          POSTGRES_USER=erp_admin
+          POSTGRES_PASSWORD=ci_password
+          JWT_SECRET=ci-only-secret-0123456789abcdef0123456789abcdef
+          EOF
+
+      - name: Build and start (waits until the API reports healthy)
+        run: docker compose up -d --build --wait
+
+      - name: Register a company
+        run: |
+          curl -fsS -X POST http://localhost:8000/auth/register-tenant \
+            -H 'Content-Type: application/json' \
+            -d '{"company_name":"CI Ltd","slug":"ci-company","admin_email":"ci@example.com","admin_full_name":"CI Admin","password":"CorrectHorse-42"}'
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Run the order-to-cash and oversell demos
+        run: |
+          pip install httpx
+          python backend/scripts/order_to_cash_demo.py --tenant ci-company --email ci@example.com --password "CorrectHorse-42"
+          python backend/scripts/oversell_demo.py --tenant ci-company --email ci@example.com --password "CorrectHorse-42"
+
+      - name: Show logs if anything failed
+        if: failure()
+        run: docker compose logs
+
+      - name: Stop
+        if: always()
+        run: docker compose down -v

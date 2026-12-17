@@ -7,15 +7,20 @@ from app.config import settings
 
 config = context.config
 if config.config_file_name is not None:
-    fileConfig(config.config_file_name)
+    fileConfig(config.config_file_name, disable_existing_loggers=False)
 
 # We write migrations as plain SQL, so there are no ORM models to compare against.
 target_metadata = None
 
 
+def _database_url() -> str:
+    # Tests pass an explicit URL; normal command-line use reads the app's settings.
+    return config.attributes.get("url") or settings.database_url
+
+
 def run_migrations_offline() -> None:
     context.configure(
-        url=settings.database_url,
+        url=_database_url(),
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},
     )
@@ -24,7 +29,7 @@ def run_migrations_offline() -> None:
 
 
 def run_migrations_online() -> None:
-    engine = create_engine(settings.database_url, poolclass=pool.NullPool)
+    engine = create_engine(_database_url(), poolclass=pool.NullPool)
     with engine.connect() as connection:
         context.configure(connection=connection, target_metadata=target_metadata)
         with context.begin_transaction():

@@ -8,3 +8,5 @@ __pycache__/
 .vscode/
 target/
 dist/
+.pytest_cache/
+.ruff_cache/

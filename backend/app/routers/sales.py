@@ -24,7 +24,12 @@ from app.deps import CurrentUser, require_permission
 from app.ledger import LedgerError, post_entry
 from app.numbering import next_number
 from app.outbox import emit_event
-from app.stock_service import InsufficientStock, move_stock, release_reservation, reserve_stock
+from app.stock_service import (
+    InsufficientStock,
+    move_stock,
+    release_reservation,
+    reserve_stock,
+)
 
 router = APIRouter(tags=["sales"])
 
