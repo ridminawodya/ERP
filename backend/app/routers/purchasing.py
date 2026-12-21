@@ -19,6 +19,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.audit import write_audit
+from app.common import fmt_qty
 from app.db import get_db
 from app.deps import CurrentUser, require_permission
 from app.ledger import LedgerError, post_entry
@@ -409,7 +410,7 @@ def _do_receive(db: Session, user: CurrentUser, po_id, receipt_id, body: Receive
         outstanding = pl["quantity"] - pl["received_qty"]
         if line.quantity > outstanding:
             raise HTTPException(status_code=409,
-                                detail=f"Cannot receive {line.quantity}: only {outstanding} outstanding on that line")
+                                detail=f"Cannot receive {fmt_qty(line.quantity)}: only {fmt_qty(outstanding)} outstanding on that line")
 
     receipt_number = next_number(db, user.tenant_id, "GR")
     db.execute(

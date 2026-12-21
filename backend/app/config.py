@@ -7,8 +7,16 @@ class Settings(BaseSettings):
     jwt_secret: str
     jwt_algorithm: str = "HS256"
     access_token_minutes: int = 30
+    # Comma-separated browser origins allowed to call the API directly, e.g.
+    # "https://erp.example.com". Empty means CORS is off (the default): the bundled
+    # web app talks to the API through its own reverse proxy, so none is needed.
+    cors_origins: str = ""
 
     model_config = SettingsConfigDict(env_file=".env")
+
+    @property
+    def cors_origin_list(self) -> list[str]:
+        return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
 
     @field_validator("jwt_secret")
     @classmethod

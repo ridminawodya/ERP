@@ -18,7 +18,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.audit import write_audit
-from app.common import ZERO, Money, Percent, Qty, money, plain
+from app.common import ZERO, Money, Percent, Qty, fmt_money, fmt_qty, money, plain
 from app.db import get_db
 from app.deps import CurrentUser, require_permission
 from app.ledger import LedgerError, post_entry
@@ -321,7 +321,7 @@ def confirm_sales_order(
             ).scalar() or Decimal("0")
             raise HTTPException(
                 status_code=409,
-                detail=f"Insufficient available stock for {line['sku']}: {avail} available, {line['quantity']} needed",
+                detail=f"Insufficient available stock for {line['sku']}: {fmt_qty(avail)} available, {fmt_qty(line['quantity'])} needed",
             )
 
     db.execute(
@@ -405,7 +405,7 @@ def _do_ship(db: Session, user: CurrentUser, so_id, shipment_id, body: ShipIn) -
             raise HTTPException(status_code=422, detail=f"Line {l.so_line_id} does not belong to this sales order")
         if l.quantity > row["quantity"] - row["shipped_qty"]:
             raise HTTPException(status_code=409,
-                                detail=f"Cannot ship {l.quantity}: only {row['quantity'] - row['shipped_qty']} left on that line")
+                                detail=f"Cannot ship {fmt_qty(l.quantity)}: only {fmt_qty(row['quantity'] - row['shipped_qty'])} left on that line")
 
     shipment_number = next_number(db, user.tenant_id, "SH")
     db.execute(
@@ -804,7 +804,7 @@ def _do_payment(db: Session, user: CurrentUser, invoice_id, payment_id, body: Pa
         raise HTTPException(status_code=409, detail=f"Invoice is {inv['status']}; it cannot take a payment")
     balance = inv["total_amount"] - inv["amount_paid"]
     if body.amount > balance:
-        raise HTTPException(status_code=409, detail=f"Payment of {body.amount} exceeds the balance due of {balance}")
+        raise HTTPException(status_code=409, detail=f"Payment of {fmt_money(body.amount)} exceeds the balance due of {fmt_money(balance)}")
 
     journal = post_entry(
         db, tenant_id=user.tenant_id, user_id=user.id, entry_date=dt.date.today(),

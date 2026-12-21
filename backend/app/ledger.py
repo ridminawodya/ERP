@@ -77,9 +77,9 @@ def post_entry(
             """
             INSERT INTO journal_entries
                 (id, tenant_id, entry_number, entry_date, description, status,
-                 source_type, source_id, created_by, posted_by, posted_at)
+                 source_type, source_id, created_by)
             VALUES
-                (:id, :t, :num, :d, :desc, 'POSTED', :st, :sid, :u, :u, now())
+                (:id, :t, :num, :d, :desc, 'DRAFT', :st, :sid, :u)
             """
         ),
         {"id": entry_id, "t": tenant_id, "num": entry_number, "d": entry_date,
@@ -100,5 +100,10 @@ def post_entry(
              "credit": l.get("credit", ZERO), "cur": currency, "memo": l.get("memo")}
             for i, l in enumerate(lines, start=1)
         ],
+    )
+    # Lines can only be added while an entry is a DRAFT. Posting locks it for good.
+    db.execute(
+        text("UPDATE journal_entries SET status = 'POSTED', posted_by = :u, posted_at = now() WHERE id = :id"),
+        {"id": entry_id, "u": user_id},
     )
     return {"id": entry_id, "entry_number": entry_number, "total": total_debit}

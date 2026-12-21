@@ -1,6 +1,6 @@
 name: Docker end-to-end
 
-# Proves that a fresh clone starts with one command and the whole business cycle works.
+# Proves that a fresh clone starts with one command, and that the whole product works in a real browser.
 on:
   push:
     branches: [main]
@@ -12,9 +12,9 @@ permissions:
 
 jobs:
   compose:
-    name: docker compose up, then run the demos
+    name: docker compose up, then test everything through the browser entry point
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
 
     steps:
       - uses: actions/checkout@v4
@@ -28,24 +28,53 @@ jobs:
           JWT_SECRET=ci-only-secret-0123456789abcdef0123456789abcdef
           EOF
 
-      - name: Build and start (waits until the API reports healthy)
+      - name: Build and start (waits until database, API and web are all healthy)
         run: docker compose up -d --build --wait
-
-      - name: Register a company
-        run: |
-          curl -fsS -X POST http://localhost:8000/auth/register-tenant \
-            -H 'Content-Type: application/json' \
-            -d '{"company_name":"CI Ltd","slug":"ci-company","admin_email":"ci@example.com","admin_full_name":"CI Admin","password":"CorrectHorse-42"}'
 
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
 
-      - name: Run the order-to-cash and oversell demos
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Web app is served and proxies the API
         run: |
+          curl -fsS http://localhost:8080/api/health
+          curl -fsS http://localhost:8080/ | grep -q '<div id="root">'
+          curl -fsS http://localhost:8080/sales/some-deep-link | grep -q '<div id="root">'
+
+      - name: Register a company and run the API demos
+        run: |
+          curl -fsS -X POST http://localhost:8000/auth/register-tenant \
+            -H 'Content-Type: application/json' \
+            -d '{"company_name":"CI Ltd","slug":"ci-company","admin_email":"ci@example.com","admin_full_name":"CI Admin","password":"CorrectHorse-42"}'
           pip install httpx
           python backend/scripts/order_to_cash_demo.py --tenant ci-company --email ci@example.com --password "CorrectHorse-42"
           python backend/scripts/oversell_demo.py --tenant ci-company --email ci@example.com --password "CorrectHorse-42"
+
+      - name: UI contract test (the frontend's API client against the live API, through nginx)
+        working-directory: frontend
+        run: |
+          npm ci
+          API_BASE=http://localhost:8080/api npx vitest run contract
+
+      - name: Browser journey (a new user runs the whole business cycle in Chromium)
+        run: |
+          pip install playwright
+          python -m playwright install --with-deps chromium
+          E2E_BASE=http://localhost:8080 E2E_SHOTS=e2e-shots python e2e/browser_journey.py
+
+      - name: Keep the screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ui-screenshots
+          path: e2e-shots/
+          if-no-files-found: ignore
 
       - name: Show logs if anything failed
         if: failure()

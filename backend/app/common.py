@@ -18,3 +18,12 @@ def money(v: Decimal) -> Decimal:
 def plain(row) -> dict:
     """Row -> JSON-friendly dict. Decimals become strings so no precision is lost."""
     return {k: (str(v) if isinstance(v, Decimal) else v) for k, v in dict(row).items()}
+
+
+def fmt_qty(v: Decimal) -> str:
+    """Decimal('60.0000') -> '60', Decimal('2.5000') -> '2.5' (for messages people read)."""
+    return format(v.normalize(), "f")
+
+
+def fmt_money(v: Decimal) -> str:
+    return f"{v:,.2f}"

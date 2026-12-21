@@ -17,13 +17,15 @@ from decimal import Decimal
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from app.common import fmt_qty
+
 
 class InsufficientStock(Exception):
     def __init__(self, on_hand: Decimal, reserved: Decimal, requested: Decimal):
         self.on_hand, self.reserved, self.requested = on_hand, reserved, requested
         super().__init__(
-            f"Insufficient stock: {on_hand - reserved} available "
-            f"({on_hand} on hand, {reserved} reserved), {requested} requested"
+            f"Insufficient stock: {fmt_qty(on_hand - reserved)} available "
+            f"({fmt_qty(on_hand)} on hand, {fmt_qty(reserved)} reserved), {fmt_qty(requested)} requested"
         )
 
 

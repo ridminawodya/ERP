@@ -17,8 +17,10 @@ def test_migrations_apply_roll_back_and_reapply():
     has_constraint = lambda: _scalar(url, "SELECT count(*) FROM pg_constraint WHERE conname = 'stock_levels_reserved_le_on_hand'")  # noqa: E731
     permissions = lambda: _scalar(url, "SELECT count(*) FROM permissions")  # noqa: E731
 
-    assert has_constraint() == 1 and permissions() == 19
+    guard = lambda: _scalar(url, "SELECT count(*) FROM pg_trigger WHERE tgname = 'trg_jl_guard'")  # noqa: E731
+    assert has_constraint() == 1 and permissions() == 19 and guard() == 1
     command.downgrade(cfg, "0003")
+    assert guard() == 0 and _scalar(url, "SELECT count(*) FROM pg_trigger WHERE tgname = 'trg_jl_immutable'") == 1
     assert has_constraint() == 0 and permissions() == 18
     command.downgrade(cfg, "base")
     assert _scalar(url, "SELECT count(*) FROM information_schema.columns WHERE table_name = 'users' AND column_name = 'password_hash'") == 0
