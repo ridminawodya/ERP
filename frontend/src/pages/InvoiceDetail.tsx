@@ -26,7 +26,11 @@ export function InvoiceDetail() {
       <PageHeader
         title={inv.invoice_number}
         subtitle={<><StatusBadge status={inv.status} /> {inv.customer_code} - {inv.customer_name}. Issued {formatDate(inv.issue_date)}, due {formatDate(inv.due_date)}.</>}
-        actions={canPay && <button className="btn btn-primary" onClick={() => setPaying(true)}>Record payment</button>}
+        actions={<>
+          <button className="btn" onClick={() => window.print()}>Print / save PDF</button>
+          {can("sales.invoice.issue") && inv.status === "ISSUED" && toNumber(inv.amount_paid) === 0 && <VoidButton id={id} />}
+          {canPay && <button className="btn btn-primary" onClick={() => setPaying(true)}>Record payment</button>}
+        </>}
       />
       <div className="kpis">
         <div className="kpi"><span className="kpi-label">Total</span><span className="kpi-value"><Money value={inv.total_amount} /></span></div>
@@ -93,5 +97,23 @@ function PaymentDialog({ invoiceId, balance, onClose }: { invoiceId: string; bal
         <FormActions error={pay.error} pending={pay.isPending} submitLabel="Record payment" onCancel={onClose} />
       </form>
     </Modal>
+  );
+}
+
+function VoidButton({ id }: { id: string }) {
+  const [open, setOpen] = useState(false);
+  const voiding = useAction(() => api.post(`/invoices/${id}/void`));
+  return (
+    <>
+      <button className="btn btn-danger" onClick={() => setOpen(true)}>Void invoice</button>
+      {open && (
+        <Modal title="Void this invoice?" onClose={() => setOpen(false)}>
+          <form className="form" onSubmit={(e) => { e.preventDefault(); voiding.mutate(undefined, { onSuccess: () => setOpen(false) }); }}>
+            <p>Its ledger posting is reversed and the shipped goods can be invoiced again. This cannot be undone.</p>
+            <FormActions error={voiding.error} pending={voiding.isPending} submitLabel="Void invoice" onCancel={() => setOpen(false)} />
+          </form>
+        </Modal>
+      )}
+    </>
   );
 }

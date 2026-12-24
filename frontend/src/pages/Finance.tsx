@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useBalanceSheet, useJournal, useJournalEntry, useProfitAndLoss, useTrialBalance } from "../api/hooks";
 import type { StatementRow } from "../api/types";
 import { useAuth } from "../auth/AuthContext";
+import { ExportCsv } from "../components/Extras";
 import { Card, Empty, ErrorBox, Forbidden, Loading, Modal, Money, PageHeader, StatusBadge, Tabs } from "../components/ui";
 import { formatDate } from "../lib/format";
 
@@ -65,6 +66,7 @@ function Trial() {
   const tb = useTrialBalance();
   return (
     <Card actions={tb.data && <span className={tb.data.balanced ? "badge badge-green" : "badge badge-red"}>{tb.data.balanced ? "Debits equal credits" : "Out of balance"}</span>}>
+      <ExportCsv name="trial-balance" />
       {tb.isLoading && <Loading />}
       {tb.error ? <ErrorBox error={tb.error} /> : null}
       {tb.data && (

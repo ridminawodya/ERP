@@ -40,7 +40,7 @@ export function Card({ title, children, actions, className = "" }: { title?: str
 }
 
 export function Loading({ text = "Loading..." }: { text?: string }) {
-  return <p className="muted" role="status">{text}</p>;
+  return <div className="skeleton" role="status"><span className="sr-only">{text}</span></div>;
 }
 
 export function ErrorBox({ error }: { error: unknown }) {

@@ -5,6 +5,7 @@ import type { Product, StockResult } from "../api/types";
 import { useAuth } from "../auth/AuthContext";
 import { useToast } from "../components/Toast";
 import { useIdempotencyKey, WarehouseModal } from "../components/QuickForms";
+import { ExportCsv } from "../components/Extras";
 import { Card, Empty, ErrorBox, Field, Forbidden, FormActions, Loading, Modal, Money, PageHeader, StatusBadge, Tabs } from "../components/ui";
 import { formatDate, formatQty } from "../lib/format";
 
@@ -50,6 +51,7 @@ function ProductsTab({ canStock, onAction }: { canStock: boolean; onAction: (kin
   const products = useProducts({ q });
   return (
     <Card>
+      <ExportCsv name="products" />
       <input className="search" placeholder="Search by SKU or name" aria-label="Search products" value={search} onChange={(e) => setSearch(e.target.value)} />
       {products.isLoading && <Loading />}
       {products.error ? <ErrorBox error={products.error} /> : null}
@@ -78,6 +80,7 @@ function LevelsTab() {
   const levels = useStockLevels();
   return (
     <Card>
+      <ExportCsv name="stock-levels" />
       {levels.isLoading && <Loading />}
       {levels.error ? <ErrorBox error={levels.error} /> : null}
       {levels.data && (levels.data.length === 0 ? <Empty>No stock yet. Receive some to see it here.</Empty> : (
@@ -105,6 +108,7 @@ function MovementsTab() {
   const moves = useMovements();
   return (
     <Card>
+      <ExportCsv name="movements" />
       {moves.isLoading && <Loading />}
       {moves.error ? <ErrorBox error={moves.error} /> : null}
       {moves.data && (moves.data.length === 0 ? <Empty>No movements yet.</Empty> : (

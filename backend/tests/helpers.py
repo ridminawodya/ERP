@@ -110,5 +110,5 @@ def assert_books_consistent(tenant_id) -> None:
     ar = q("""SELECT
         (SELECT COALESCE(SUM(jl.debit - jl.credit), 0) FROM journal_lines jl
            JOIN accounts a ON a.id = jl.account_id WHERE a.code = '1100' AND jl.tenant_id = :t) AS ledger,
-        (SELECT COALESCE(SUM(total_amount - amount_paid), 0) FROM invoices WHERE tenant_id = :t) AS unpaid""")[0]
+        (SELECT COALESCE(SUM(total_amount - amount_paid), 0) FROM invoices WHERE tenant_id = :t AND status <> 'VOID') AS unpaid""")[0]
     assert ar.ledger == ar.unpaid, f"receivables ledger {ar.ledger} != unpaid invoices {ar.unpaid}"

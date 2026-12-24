@@ -227,3 +227,22 @@ def me(user: CurrentUser = Depends(get_current_user)):
         "full_name": user.full_name,
         "permissions": sorted(user.permissions),
     }
+
+
+class PasswordIn(BaseModel):
+    current_password: str = Field(max_length=128)
+    new_password: str = Field(min_length=10, max_length=128)
+
+
+@router.post("/change-password", status_code=204)
+def change_password(body: PasswordIn, user: CurrentUser = Depends(get_current_user),
+                    db: Session = Depends(get_db)):
+    stored = db.execute(text("SELECT password_hash FROM users WHERE id = :i"), {"i": user.id}).scalar_one()
+    if not verify_password(stored, body.current_password):
+        # 400, not 401: the session is fine, so the app must not sign the person out
+        raise HTTPException(status_code=400, detail="Current password is incorrect")
+    db.execute(text("UPDATE users SET password_hash = :h WHERE id = :i"),
+               {"h": hash_password(body.new_password), "i": user.id})
+    write_audit(db, tenant_id=user.tenant_id, user_id=user.id, action="CHANGE_PASSWORD",
+                entity_type="User", entity_id=user.id)
+    db.commit()

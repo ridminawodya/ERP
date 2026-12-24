@@ -1,11 +1,12 @@
 import { useState, type FormEvent } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { api } from "../api/client";
 import { useAction, useProducts, usePurchaseOrders, useSuppliers } from "../api/hooks";
 import type { PurchaseOrder } from "../api/types";
 import { useAuth } from "../auth/AuthContext";
 import { PartyModal } from "../components/QuickForms";
 import { useToast } from "../components/Toast";
+import { ExportCsv } from "../components/Extras";
 import { Card, Empty, ErrorBox, Field, Forbidden, Loading, Money, PageHeader, StatusBadge } from "../components/ui";
 import { formatDate, formatMoney, toNumber } from "../lib/format";
 
@@ -14,7 +15,9 @@ const PO_STATUSES = ["DRAFT", "APPROVED", "PARTIALLY_RECEIVED", "RECEIVED", "CAN
 export function PurchasingList() {
   const { can } = useAuth();
   const [status, setStatus] = useState("");
+  const [find, setFind] = useState("");
   const orders = usePurchaseOrders({ status });
+  const shown = orders.data?.filter((o) => `${o.po_number} ${o.supplier_code} ${o.supplier_name}`.toLowerCase().includes(find.trim().toLowerCase()));
   if (!can("purchasing.order.read")) return <Forbidden />;
   return (
     <>
@@ -24,18 +27,20 @@ export function PurchasingList() {
         actions={can("purchasing.order.create") && <Link className="btn btn-primary" to="/purchasing/new">New purchase order</Link>}
       />
       <Card>
+        <ExportCsv name="purchase-orders" />
+        <input className="search" aria-label="Search orders" placeholder="Search number or supplier" value={find} onChange={(e) => setFind(e.target.value)} />{" "}
         <select aria-label="Filter by status" value={status} onChange={(e) => setStatus(e.target.value)} className="filter">
           <option value="">All statuses</option>
           {PO_STATUSES.map((s) => <option key={s} value={s}>{s.replaceAll("_", " ").toLowerCase()}</option>)}
         </select>
         {orders.isLoading && <Loading />}
         {orders.error ? <ErrorBox error={orders.error} /> : null}
-        {orders.data && (orders.data.length === 0 ? <Empty>No purchase orders yet.</Empty> : (
+        {shown && (shown.length === 0 ? <Empty>{find ? "No orders match your search." : "No purchase orders yet."}</Empty> : (
           <div className="table-wrap">
             <table>
               <thead><tr><th>Order</th><th>Supplier</th><th>Date</th><th>Status</th><th className="num">Total</th></tr></thead>
               <tbody>
-                {orders.data.map((o) => (
+                {shown.map((o) => (
                   <tr key={o.id}>
                     <td><Link to={`/purchasing/${o.id}`}><strong>{o.po_number}</strong></Link></td>
                     <td>{o.supplier_code} - {o.supplier_name}</td><td>{formatDate(o.order_date)}</td>
@@ -60,9 +65,10 @@ export function PurchasingNew() {
   const toast = useToast();
   const suppliers = useSuppliers();
   const products = useProducts();
+  const [params] = useSearchParams();
   const [supplierId, setSupplierId] = useState("");
   const [expected, setExpected] = useState("");
-  const [lines, setLines] = useState<DraftLine[]>([blankLine()]);
+  const [lines, setLines] = useState<DraftLine[]>([{ ...blankLine(), productId: params.get("product") ?? "" }]);
   const [dialog, setDialog] = useState(false);
   const create = useAction((body: object) => api.post<PurchaseOrder>("/purchase-orders", body));
   if (!can("purchasing.order.create")) return <Forbidden />;

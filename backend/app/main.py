@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 from app.config import settings
 from app.db import get_db
 from app.deps import CurrentUser, require_permission
-from app.routers import auth, finance, inventory, purchasing, sales
+from app.routers import auth, finance, inventory, purchasing, sales, users
 
 
 def create_app(cors_origins: list[str] | None = None) -> FastAPI:
@@ -25,6 +25,7 @@ def create_app(cors_origins: list[str] | None = None) -> FastAPI:
     app.include_router(purchasing.router)
     app.include_router(sales.router)
     app.include_router(finance.router)
+    app.include_router(users.router)
 
     @app.get("/health")
     def health(db: Session = Depends(get_db)):

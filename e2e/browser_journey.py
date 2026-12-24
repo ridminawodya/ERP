@@ -150,6 +150,7 @@ with sync_playwright() as p:
     page.get_by_role("tab", name="Movements").click(); shot("20-movements")
 
     # ---- sign out / session
+    page.get_by_role("button", name="Account menu").click()
     page.get_by_role("button", name="Sign out").click()
     expect(page).to_have_url(re.compile(r"/login")); step("sign out returns to login")
     page.get_by_label("Company").fill(SLUG); page.get_by_label("Email").fill(EMAIL); page.get_by_label("Password").fill("wrong-password-1")

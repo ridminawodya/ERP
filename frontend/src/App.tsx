@@ -11,6 +11,7 @@ import { PurchaseDetail } from "./pages/PurchaseDetail";
 import { PurchasingList, PurchasingNew } from "./pages/Purchasing";
 import { SalesList, SalesNew } from "./pages/Sales";
 import { SalesDetail } from "./pages/SalesDetail";
+import { Team } from "./pages/Team";
 
 function RequireAuth({ children }: { children: React.ReactNode }) {
   const { status } = useAuth();
@@ -39,6 +40,7 @@ export function App() {
         <Route path="purchasing/new" element={<PurchasingNew />} />
         <Route path="purchasing/:id" element={<PurchaseDetail />} />
         <Route path="finance" element={<Finance />} />
+        <Route path="team" element={<Team />} />
         <Route path="*" element={<NotFound />} />
       </Route>
     </Routes>

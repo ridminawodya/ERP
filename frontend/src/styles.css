@@ -113,3 +113,61 @@ table.lines td.num input, table td.num input { text-align: right; }
 .statement td.num { width: 140px; }
 .toast { cursor: pointer; }
 .brand { white-space: nowrap; }
+
+/* motion */
+@keyframes rise { from { opacity: 0; transform: translateY(8px); } }
+@keyframes fade { from { opacity: 0; } }
+@keyframes grow { from { width: 0; } }
+@keyframes shimmer { to { background-position: -200% 0; } }
+.page { animation: rise .22s ease-out; }
+.overlay { animation: fade .15s; backdrop-filter: blur(3px); }
+.modal { animation: rise .22s cubic-bezier(.2,.9,.3,1.2); }
+.toast { animation: rise .25s ease-out; }
+.bar-fill { animation: grow .6s ease-out; transition: width .4s; }
+.btn, .nav-link, .tab, tbody tr { transition: background-color .15s, color .15s, border-color .15s, transform .1s; }
+.btn:active:not(:disabled) { transform: scale(.97); }
+tbody tr:hover { background: var(--hover); }
+.skeleton { height: 96px; margin-bottom: 16px; border-radius: var(--radius); background: linear-gradient(90deg, var(--gray-bg) 25%, var(--surface) 50%, var(--gray-bg) 75%); background-size: 200% 100%; animation: shimmer 1.2s linear infinite; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
+/* quick search, export, checklist */
+kbd { font: inherit; font-size: 11px; border: 1px solid var(--border); border-radius: 4px; padding: 0 5px; margin-left: 8px; color: var(--muted); }
+.results, .steps { list-style: none; padding: 0; margin: 8px 0 0; }
+.results button { width: 100%; text-align: left; font: inherit; color: var(--text); background: none; border: 0; border-radius: 6px; padding: 9px 10px; cursor: pointer; }
+.results button.active { background: var(--blue-bg); color: var(--blue); }
+.export { display: block; margin: 0 0 8px auto; }
+.steps li { padding: 6px 0; } .steps .done { color: var(--green); } .steps .done a { color: var(--muted); text-decoration: line-through; }
+
+/* themes */
+:root { --hover: #f0f2f8; }
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0f1421; --surface: #171e2e; --border: #2b3449; --text: #e6e9f2; --muted: #9aa4bb; --hover: #212a3f;
+  --primary-dark: #4a70f0; --nav: #0a0e18;
+  --green: #6fd6a5; --green-bg: #143a2b; --amber: #f0c46a; --amber-bg: #3d3015; --blue: #9db8ff; --blue-bg: #1d2b52;
+  --red: #ff9d96; --red-bg: #471f1d; --gray: #c3cbe0; --gray-bg: #273047;
+}
+[data-theme="dark"] :is(input, select) { background: var(--bg); color: var(--text); border-color: var(--border); }
+[data-theme="dark"] :is(a, .link, .tab.active) { color: var(--blue); }
+[data-theme="dark"] :is(.nav-link, a.btn-primary) { color: #fff; }
+[data-theme="dark"] :is(td, ul.plain li, ul.todo li) { border-color: var(--border); }
+[data-theme="dark"] .toast-error { background: #a8322b; color: #fff; }
+.btn:hover { background: var(--hover); }
+.btn-primary:hover { background: var(--primary-dark); }
+.btn-danger:hover { background: var(--red-bg); }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+
+@media print {
+  .sidebar, .topbar, .toasts, .actions, .btn, .content > .page > p { display: none !important; }
+  :root, :root[data-theme="dark"] { color-scheme: light; --bg: #fff; --surface: #fff; --text: #000; --muted: #444; --border: #ccc; }
+  .card, .kpi { break-inside: avoid; }
+  .page { animation: none; }
+}
+
+.user-menu { position: relative; }
+.user-trigger { display: flex; align-items: center; gap: 8px; font: inherit; color: var(--text); background: none; border: 0; cursor: pointer; }
+.avatar { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; background: var(--primary-dark); color: #fff; font-size: 13px; font-weight: 600; }
+.menu-list { position: absolute; right: 0; top: calc(100% + 8px); z-index: 20; min-width: 220px; padding: 6px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: 0 12px 32px rgb(0 0 0 / .14); animation: rise .15s ease-out; }
+.menu-list[hidden] { display: none; }
+.menu-list .btn { display: block; width: 100%; border: 0; text-align: left; }
+.menu-head { display: flex; flex-direction: column; padding: 8px 10px 10px; margin-bottom: 4px; border-bottom: 1px solid var(--border); }

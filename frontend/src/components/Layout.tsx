@@ -1,4 +1,6 @@
-import { NavLink, Outlet } from "react-router-dom";
+import { NavLink, Outlet, useLocation } from "react-router-dom";
+import { QuickSearch } from "./Extras";
+import { UserMenu } from "./UserMenu";
 import { useAuth } from "../auth/AuthContext";
 
 const NAV = [
@@ -7,10 +9,12 @@ const NAV = [
   { to: "/sales", label: "Sales", permission: "sales.order.read", end: false },
   { to: "/purchasing", label: "Purchasing", permission: "purchasing.order.read", end: false },
   { to: "/finance", label: "Finance", permission: "finance.journal.read", end: false },
+  { to: "/team", label: "Team", permission: "audit.log.read", end: false },
 ];
 
 export function Layout() {
-  const { user, tenant, can, logout } = useAuth();
+  const { tenant, can } = useAuth();
+  const { pathname } = useLocation();
   return (
     <div className="shell">
       <aside className="sidebar">
@@ -27,11 +31,11 @@ export function Layout() {
         <header className="topbar">
           <span className="muted">Company: <strong>{tenant}</strong></span>
           <span className="spacer" />
-          <span>{user?.full_name}</span>
-          <button className="btn" onClick={() => logout()}>Sign out</button>
+          <QuickSearch />
+          <UserMenu />
         </header>
         <main className="content">
-          <Outlet />
+          <div className="page" key={pathname}><Outlet /></div>
         </main>
       </div>
     </div>

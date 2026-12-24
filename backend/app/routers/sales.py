@@ -664,7 +664,7 @@ def _fetch_invoice(db: Session, tenant_id, invoice_id) -> dict:
             """
             SELECT i.id, i.invoice_number, i.status, i.issue_date, i.due_date, i.currency,
                    i.subtotal, i.tax_total, i.total_amount, i.amount_paid,
-                   i.total_amount - i.amount_paid AS balance_due,
+                   CASE WHEN i.status = 'VOID' THEN 0 ELSE i.total_amount - i.amount_paid END AS balance_due,
                    so.so_number, c.code AS customer_code, c.name AS customer_name,
                    je.entry_number AS journal_entry
             FROM invoices i
@@ -732,7 +732,7 @@ def list_invoices(
         text(
             """
             SELECT i.id, i.invoice_number, i.status, i.issue_date, i.due_date, i.total_amount,
-                   i.amount_paid, i.total_amount - i.amount_paid AS balance_due,
+                   i.amount_paid, CASE WHEN i.status = 'VOID' THEN 0 ELSE i.total_amount - i.amount_paid END AS balance_due,
                    c.code AS customer_code
             FROM invoices i JOIN partners c ON c.id = i.customer_id
             WHERE i.tenant_id = :t
@@ -756,6 +756,51 @@ def get_invoice(
     return _fetch_invoice(db, user.tenant_id, invoice_id)
 
 
+@router.post("/invoices/{invoice_id}/void")
+def void_invoice(
+    invoice_id: uuid.UUID,
+    user: CurrentUser = Depends(require_permission("sales.invoice.issue")),
+    db: Session = Depends(get_db),
+):
+    """Cancel an unpaid invoice: reverse its posting and let the goods be invoiced again."""
+    args = {"id": invoice_id, "t": user.tenant_id}
+    so_id = db.execute(text("SELECT so_id FROM invoices WHERE id = :id AND tenant_id = :t"), args).scalar()
+    if so_id is None:
+        raise HTTPException(status_code=404, detail="Invoice not found")
+    _lock_order(db, user.tenant_id, so_id)  # same lock order as issuing
+    inv = db.execute(text(
+        "SELECT invoice_number, status, customer_id, subtotal, tax_total, total_amount, amount_paid "
+        "FROM invoices WHERE id = :id AND tenant_id = :t FOR UPDATE"), args).mappings().one()
+    if inv["status"] != "ISSUED" or inv["amount_paid"] != 0:
+        raise HTTPException(status_code=409, detail="Only an unpaid, issued invoice can be voided")
+
+    if inv["total_amount"] > 0:
+        lines = [
+            {"account_code": "4000", "debit": inv["subtotal"], "credit": ZERO},
+            {"account_code": "1100", "debit": ZERO, "credit": inv["total_amount"],
+             "partner_id": inv["customer_id"]},
+        ]
+        if inv["tax_total"] > 0:
+            lines.append({"account_code": "2200", "debit": inv["tax_total"], "credit": ZERO})
+        try:
+            post_entry(db, tenant_id=user.tenant_id, user_id=user.id, entry_date=dt.date.today(),
+                       description=f"Void of invoice {inv['invoice_number']}",
+                       source_type="InvoiceVoid", source_id=invoice_id, lines=lines)
+        except LedgerError as e:
+            raise HTTPException(status_code=409, detail=f"Ledger posting failed: {e}")
+
+    db.execute(text(
+        "UPDATE sales_order_lines l SET invoiced_qty = l.invoiced_qty - il.quantity "
+        "FROM invoice_lines il WHERE il.so_line_id = l.id AND il.invoice_id = :id AND il.tenant_id = :t"), args)
+    db.execute(text("UPDATE sales_orders SET status = 'SHIPPED', version = version + 1 "
+                    "WHERE id = :so AND status = 'INVOICED'"), {"so": so_id})
+    db.execute(text("UPDATE invoices SET status = 'VOID' WHERE id = :id AND tenant_id = :t"), args)
+    write_audit(db, tenant_id=user.tenant_id, user_id=user.id, action="VOID_INVOICE",
+                entity_type="Invoice", entity_id=invoice_id)
+    db.commit()
+    return _fetch_invoice(db, user.tenant_id, invoice_id)
+
+
 # ----------------------------------------------------------------- payments
 
 class PaymentIn(BaseModel):
@@ -770,7 +815,7 @@ def _payment_view(db, tenant_id, payment_id) -> dict:
             """
             SELECT p.id, p.amount, p.method, p.reference, p.paid_at,
                    i.invoice_number, i.status AS invoice_status, i.total_amount,
-                   i.amount_paid, i.total_amount - i.amount_paid AS balance_due,
+                   i.amount_paid, CASE WHEN i.status = 'VOID' THEN 0 ELSE i.total_amount - i.amount_paid END AS balance_due,
                    je.entry_number AS journal_entry
             FROM payments p
             JOIN invoices i ON i.id = p.invoice_id

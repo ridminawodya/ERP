@@ -6,6 +6,7 @@ import type { SalesOrder } from "../api/types";
 import { useAuth } from "../auth/AuthContext";
 import { PartyModal, WarehouseModal } from "../components/QuickForms";
 import { useToast } from "../components/Toast";
+import { ExportCsv } from "../components/Extras";
 import { Card, Empty, ErrorBox, Field, Forbidden, Loading, Money, PageHeader, StatusBadge } from "../components/ui";
 import { estimateLine, formatDate, formatMoney, formatQty } from "../lib/format";
 
@@ -14,7 +15,9 @@ const SO_STATUSES = ["DRAFT", "CONFIRMED", "PARTIALLY_SHIPPED", "SHIPPED", "INVO
 export function SalesList() {
   const { can } = useAuth();
   const [status, setStatus] = useState("");
+  const [find, setFind] = useState("");
   const orders = useSalesOrders({ status });
+  const shown = orders.data?.filter((o) => `${o.so_number} ${o.customer_code} ${o.customer_name}`.toLowerCase().includes(find.trim().toLowerCase()));
   if (!can("sales.order.read")) return <Forbidden />;
   return (
     <>
@@ -24,18 +27,20 @@ export function SalesList() {
         actions={can("sales.order.create") && <Link className="btn btn-primary" to="/sales/new">New sales order</Link>}
       />
       <Card>
+        <ExportCsv name="sales-orders" />
+        <input className="search" aria-label="Search orders" placeholder="Search number or customer" value={find} onChange={(e) => setFind(e.target.value)} />{" "}
         <select aria-label="Filter by status" value={status} onChange={(e) => setStatus(e.target.value)} className="filter">
           <option value="">All statuses</option>
           {SO_STATUSES.map((s) => <option key={s} value={s}>{s.replaceAll("_", " ").toLowerCase()}</option>)}
         </select>
         {orders.isLoading && <Loading />}
         {orders.error ? <ErrorBox error={orders.error} /> : null}
-        {orders.data && (orders.data.length === 0 ? <Empty>No sales orders yet.</Empty> : (
+        {shown && (shown.length === 0 ? <Empty>{find ? "No orders match your search." : "No sales orders yet."}</Empty> : (
           <div className="table-wrap">
             <table>
               <thead><tr><th>Order</th><th>Customer</th><th>Date</th><th>Status</th><th className="num">Total</th></tr></thead>
               <tbody>
-                {orders.data.map((o) => (
+                {shown.map((o) => (
                   <tr key={o.id}>
                     <td><Link to={`/sales/${o.id}`}><strong>{o.so_number}</strong></Link></td>
                     <td>{o.customer_code} - {o.customer_name}</td><td>{formatDate(o.order_date)}</td>

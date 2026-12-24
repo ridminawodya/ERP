@@ -61,6 +61,19 @@ export function Dashboard() {
     <>
       <PageHeader title="Dashboard" subtitle={`Welcome back, ${user?.full_name ?? ""}`} />
 
+      {inventoryAccess && salesAccess && purchasingAccess && stock.data && purchaseOrders.data && salesOrders.data
+        && !(stock.data.length && purchaseOrders.data.length && salesOrders.data.length) && (
+        <Card title="Getting started">
+          <ul className="steps">
+            {[
+              { done: stock.data.length > 0, to: "/inventory", text: "Add a warehouse, a product and some stock" },
+              { done: purchaseOrders.data.length > 0, to: "/purchasing/new", text: "Create your first purchase order" },
+              { done: salesOrders.data.length > 0, to: "/sales/new", text: "Create your first sales order" },
+            ].map((s) => <li key={s.to} className={s.done ? "done" : ""}><span aria-label={s.done ? "Done" : "To do"}>{s.done ? "✓" : "○"}</span> <Link to={s.to}>{s.text}</Link></li>)}
+          </ul>
+        </Card>
+      )}
+
       {finance && (
         <>
           {(pnl.isLoading || bs.isLoading) && <Loading />}
@@ -110,7 +123,7 @@ export function Dashboard() {
             ))}
             {draftPurchases.map((p) => <li key={p.id}><StatusBadge status="DRAFT" /> <Link to={`/purchasing/${p.id}`}>{p.po_number}</Link> to {p.supplier_name} needs approval</li>)}
             {toReceive.map((p) => <li key={p.id}><StatusBadge status={p.status} /> <Link to={`/purchasing/${p.id}`}>{p.po_number}</Link> from {p.supplier_name} is waiting for goods</li>)}
-            {lowStock.map((l) => <li key={`${l.product_id}${l.warehouse_id}`}><span className="badge badge-red">Low stock</span> {l.sku} {l.name}: {formatQty(l.on_hand)} left in {l.warehouse_code}</li>)}
+            {lowStock.map((l) => <li key={`${l.product_id}${l.warehouse_id}`}><span className="badge badge-red">Low stock</span> {l.sku} {l.name}: {formatQty(l.on_hand)} left in {l.warehouse_code}{can("purchasing.order.create") && <> <Link className="btn btn-small" to={`/purchasing/new?product=${l.product_id}`}>Reorder</Link></>}</li>)}
           </ul>
         )}
         {overdue.length > 0 && <p className="muted small">{overdue.length} overdue invoice{overdue.length > 1 ? "s" : ""}.</p>}
